@@ -1,0 +1,137 @@
+"""APScheduler-based task scheduler.
+
+Manages:
+  - News digest at 12:00, 16:00, 20:00 (configurable)
+  - User-defined cron jobs stored in ~/.lemon/memory.db (kv store)
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+from typing import Any, Callable
+
+import pytz
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from apscheduler.triggers.cron import CronTrigger
+
+from .config import Config
+from .memory import kv_get, kv_list, kv_set
+
+logger = logging.getLogger("lemon.scheduler")
+
+_scheduler: AsyncIOScheduler | None = None
+
+
+def get_scheduler(config: Config) -> AsyncIOScheduler:
+    global _scheduler
+    if _scheduler is None:
+        tz = pytz.timezone(config.scheduler.timezone)
+        _scheduler = AsyncIOScheduler(timezone=tz)
+    return _scheduler
+
+
+# ── News digest ────────────────────────────────────────────────────────────
+
+def schedule_news_digest(config: Config, delivery_fn: Callable) -> None:
+    """Register digest jobs for each time in scheduler.digest_times."""
+    scheduler = get_scheduler(config)
+    tz = pytz.timezone(config.scheduler.timezone)
+
+    for time_str in config.scheduler.digest_times:
+        hour, minute = map(int, time_str.split(":"))
+        job_id = f"news_digest_{hour:02d}{minute:02d}"
+
+        if scheduler.get_job(job_id):
+            scheduler.remove_job(job_id)
+
+        scheduler.add_job(
+            _run_digest_job,
+            trigger=CronTrigger(hour=hour, minute=minute, timezone=tz),
+            id=job_id,
+            name=f"Дайджест {time_str}",
+            kwargs={"config": config, "delivery_fn": delivery_fn},
+            replace_existing=True,
+            misfire_grace_time=300,
+        )
+        logger.info("Запланирован дайджест в %s (%s)", time_str, config.scheduler.timezone)
+
+
+async def _run_digest_job(config: Config, delivery_fn: Callable) -> None:
+    try:
+        from .skills.builtin.news_digest.skill import run as digest_run
+        digest_text = await digest_run({}, config)
+        await delivery_fn(digest_text)
+    except Exception as e:
+        logger.error("Ошибка дайджеста: %s", e)
+
+
+# ── User-defined cron jobs ─────────────────────────────────────────────────
+
+def add_user_job(
+    job_id: str,
+    cron_expr: str,
+    description: str,
+    config: Config,
+    handler: Callable,
+) -> None:
+    scheduler = get_scheduler(config)
+    tz = pytz.timezone(config.scheduler.timezone)
+
+    # Parse "5 args" cron: min hour dom month dow
+    parts = cron_expr.strip().split()
+    if len(parts) != 5:
+        raise ValueError(f"Неверный cron: '{cron_expr}'. Нужно 5 полей: мин час день месяц день_недели")
+
+    minute, hour, day, month, day_of_week = parts
+    trigger = CronTrigger(
+        minute=minute, hour=hour, day=day,
+        month=month, day_of_week=day_of_week,
+        timezone=tz,
+    )
+
+    scheduler.add_job(
+        handler,
+        trigger=trigger,
+        id=job_id,
+        name=description,
+        replace_existing=True,
+        misfire_grace_time=120,
+    )
+
+    kv_set("cron_jobs", job_id, {
+        "cron": cron_expr,
+        "description": description,
+    })
+    logger.info("Добавлена задача по cron '%s': %s", cron_expr, description)
+
+
+def list_user_jobs() -> list[dict]:
+    return [
+        {"id": jid, **meta}
+        for jid, meta in kv_list("cron_jobs").items()
+    ]
+
+
+def remove_user_job(job_id: str, config: Config) -> bool:
+    scheduler = get_scheduler(config)
+    job = scheduler.get_job(job_id)
+    if job:
+        scheduler.remove_job(job_id)
+    kv_set("cron_jobs", job_id, None)
+    return job is not None
+
+
+# ── Start / stop ───────────────────────────────────────────────────────────
+
+def start(config: Config, delivery_fn: Callable) -> None:
+    scheduler = get_scheduler(config)
+    schedule_news_digest(config, delivery_fn)
+    if not scheduler.running:
+        scheduler.start()
+        logger.info("Планировщик запущен.")
+
+
+def stop() -> None:
+    if _scheduler and _scheduler.running:
+        _scheduler.shutdown(wait=False)
+        logger.info("Планировщик остановлен.")

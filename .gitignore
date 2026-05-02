@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+.venv/
+venv/
+*.egg-info/
+dist/
+build/
+
+# Lemon данные (не коммитим секреты и личные данные)
+.env
+*.session          # Telethon сессии
+
+# Конфиги с секретами — пользователь создаёт сам
+# ~/.lemon/config.yaml хранится вне репо
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# macOS
+.DS_Store
+
+# Тесты
+.pytest_cache/
+.coverage
+htmlcov/

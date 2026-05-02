@@ -1,0 +1,32 @@
+# Lemon Skills Hub — index of available skills
+# Add new skills here and push to GitHub.
+# Users install via: lemon skills install <name>
+
+skills:
+  - name: news_digest
+    version: "1.0.0"
+    author: lemon-core
+    trust: builtin
+    description: "Новостной дайджест из Telegram и RSS с переводом на русский"
+    tags: [news, telegram, rss, digest, translation]
+
+  - name: web_monitor
+    version: "0.1.0"
+    author: lemon-community
+    trust: community
+    description: "Следить за изменениями на веб-странице и уведомлять"
+    tags: [web, monitoring]
+
+  - name: github_digest
+    version: "0.1.0"
+    author: lemon-community
+    trust: community
+    description: "Дайджест уведомлений и активности GitHub"
+    tags: [github, digest]
+
+  - name: weather
+    version: "0.1.0"
+    author: lemon-community
+    trust: community
+    description: "Прогноз погоды по городу"
+    tags: [weather, utility]

@@ -1,0 +1,21 @@
+version: "3.9"
+
+services:
+  lemon:
+    build: .
+    image: lemon-agent:latest
+    container_name: lemon
+    restart: unless-stopped
+    volumes:
+      - lemon_data:/data
+    environment:
+      - LEMON_HOME=/data
+      # Alternatively set via /data/config.yaml
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
+    command: daemon
+
+volumes:
+  lemon_data:
+    driver: local

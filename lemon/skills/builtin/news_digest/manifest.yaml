@@ -1,0 +1,19 @@
+name: news_digest
+version: "1.0.0"
+description: "Сборка новостей из Telegram-каналов и RSS, перевод на русский, краткое резюме, отправка дайджеста"
+author: lemon-core
+trust: builtin
+entry: run
+
+tool_schema:
+  type: function
+  function:
+    name: news_digest
+    description: "Собрать и отправить новостной дайджест прямо сейчас"
+    parameters:
+      type: object
+      properties:
+        force:
+          type: boolean
+          description: "Отправить дайджест немедленно, не ожидая расписания"
+      required: []
