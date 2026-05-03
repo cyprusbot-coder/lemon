@@ -1,206 +1,78 @@
 # Деплой на Raspberry Pi
 
-Lemon отлично работает на Raspberry Pi — это дешёвый (~$50–80) способ держать агента всегда включённым.
+Lemon отлично работает на Raspberry Pi — дешёвый способ держать агента всегда включённым.
+
+---
 
 ## Рекомендуемое железо
 
-| Модель | ОЗУ | Подходит? | Примечание |
-|--------|-----|-----------|-----------|
-| Pi 3B+ | 1 ГБ | ⚠️ Минимум | Только с облачной моделью |
-| Pi 4 (2 ГБ) | 2 ГБ | ✅ Хорошо | Рекомендуется для старта |
-| Pi 4 (4 ГБ) | 4 ГБ | ✅ Отлично | Можно запустить небольшую локальную модель |
-| Pi 5 (8 ГБ) | 8 ГБ | ✅ Отлично | Локальная модель ~7B + Lemon комфортно |
-
-> Если планируете локальную модель (Ollama) — берите Pi 5 с 8 ГБ. Для облачных моделей достаточно Pi 4 с 2 ГБ.
+| Модель | ОЗУ | Подходит? |
+|--------|-----|-----------|
+| Pi 3B+ | 1 ГБ | ⚠️ Минимум, только облачная модель |
+| Pi 4 (2 ГБ) | 2 ГБ | ✅ Хорошо |
+| Pi 4 (4 ГБ) | 4 ГБ | ✅ Отлично (рекомендуется) |
+| Pi 5 (8 ГБ) | 8 ГБ | ✅ Для локальной модели Ollama |
 
 ---
 
-## Что нужно
-
-- Raspberry Pi (4 или 5, рекомендуется 4 ГБ+)
-- MicroSD карта 16 ГБ+, Class 10 / A1 (рекомендуется 32 ГБ)
-- Блок питания (официальный, Pi 4 = 5V/3A, Pi 5 = 5V/5A)
-- Подключение к интернету (Ethernet или Wi-Fi)
-- SSH-доступ к Pi
-
----
-
-## Шаг 1: Подготовка образа
-
-Используйте **Raspberry Pi OS Lite (64-bit)** — без графического интерфейса, меньше расходует ОЗУ.
-
-1. Скачайте [Raspberry Pi Imager](https://www.raspberrypi.com/software/)
-2. Выберите: **Raspberry Pi OS Lite (64-bit)**
-3. Перед записью нажмите ⚙️ (настройки):
-   - Включите SSH
-   - Задайте имя хоста: `lemon-pi`
-   - Задайте логин/пароль
-   - Настройте Wi-Fi (если нужно)
-4. Запишите образ на MicroSD
-
----
-
-## Шаг 2: Первое подключение
+## Быстрая установка (один скрипт)
 
 ```bash
-# Найти Pi в сети
-ping lemon-pi.local
-
-# Или через nmap
-nmap -sn 192.168.1.0/24 | grep -i raspberry
-
-# Подключиться по SSH
-ssh pi@lemon-pi.local
-```
-
----
-
-## Шаг 3: Обновление системы
-
-```bash
-sudo apt update && sudo apt upgrade -y
-sudo apt install -y git curl python3 python3-pip python3-venv
-```
-
----
-
-## Шаг 4: Установка Lemon
-
-### Вариант А: pip (простой)
-
-```bash
-pip3 install --user lemon-agent
-echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
+git clone https://github.com/cyprusbot-coder/lemon.git ~/lemon
+bash ~/lemon/deploy/setup-pi.sh
 source ~/.bashrc
 lemon setup
+sudo systemctl enable lemon && sudo systemctl start lemon
 ```
 
-### Вариант Б: из исходников (рекомендуется для Pi)
-
-```bash
-cd ~
-git clone https://github.com/your-org/lemon.git
-cd lemon
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -e .
-lemon doctor
-```
+Скрипт автоматически:
+- Устанавливает системные зависимости
+- Создаёт виртуальное окружение Python
+- Устанавливает Lemon
+- Настраивает systemd-сервис с автозапуском
 
 ---
 
-## Шаг 5: Первичная настройка
+## Первичная настройка
 
 ```bash
 lemon setup
 ```
 
-Пройдите интерактивный мастер:
-
-1. **Модель** — рекомендуется облачная (claude-sonnet-4-6 или deepseek-chat)
-2. **API-ключ** — вставьте ключ от выбранного провайдера
-3. **Telegram** — токен бота и ваш Telegram user ID
-4. **Источники новостей** — каналы и RSS
-5. **Расписание** — 12:00, 16:00, 20:00 по умолчанию
+Пройдите мастер настройки:
+1. **Модель** — рекомендуется `deepseek-chat` (дёшево) или `claude-sonnet-4-6` (качество)
+2. **Telegram** — токен бота и ваш user ID
+3. **Источники новостей** — каналы и RSS-ленты
+4. **MTProto** (для Telegram-каналов):
+   ```bash
+   lemon setup mtproto
+   ```
 
 ---
 
-## Шаг 6: systemd-сервис (автозапуск)
-
-Создайте unit-файл:
+## Управление сервисом
 
 ```bash
-sudo nano /etc/systemd/system/lemon.service
-```
+# Статус
+sudo systemctl status lemon
 
-Содержимое:
-
-```ini
-[Unit]
-Description=Lemon Agent
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=simple
-User=pi
-WorkingDirectory=/home/pi
-Environment=LEMON_HOME=/home/pi/.lemon
-
-# Если установлено через pip
-ExecStart=/home/pi/.local/bin/lemon daemon
-
-# Если установлено из исходников в venv:
-# ExecStart=/home/pi/lemon/.venv/bin/lemon daemon
-
-Restart=on-failure
-RestartSec=10
-StandardOutput=journal
-StandardError=journal
-
-[Install]
-WantedBy=multi-user.target
-```
-
-Активация:
-
-```bash
-sudo systemctl daemon-reload
-sudo systemctl enable lemon
+# Запустить / остановить / перезапустить
 sudo systemctl start lemon
-sudo systemctl status lemon
-```
-
-Просмотр логов:
-
-```bash
-journalctl -u lemon -f          # в реальном времени
-journalctl -u lemon --since today
-journalctl -u lemon -n 50       # последние 50 строк
-```
-
----
-
-## Шаг 7: Проверка работы
-
-```bash
-# Через SSH — отправить тестовый запрос
-lemon digest --send
-
-# Статус сервиса
-sudo systemctl status lemon
-
-# Убедиться что бот отвечает — напишите боту в Telegram
-```
-
----
-
-## Обслуживание Pi
-
-### Просмотр ресурсов
-
-```bash
-# Температура процессора
-vcgencmd measure_temp
-
-# Загрузка
-htop
-
-# Место на диске
-df -h
-
-# Память
-free -h
-```
-
-### Обновление Lemon
-
-```bash
-# Если pip
-pip3 install --user --upgrade lemon-agent
+sudo systemctl stop lemon
 sudo systemctl restart lemon
 
-# Если из исходников
+# Логи в реальном времени
+journalctl -u lemon -f
+
+# Последние 50 строк логов
+journalctl -u lemon -n 50 --no-pager
+```
+
+---
+
+## Обновление Lemon
+
+```bash
 cd ~/lemon
 git pull
 source .venv/bin/activate
@@ -208,130 +80,63 @@ pip install -e .
 sudo systemctl restart lemon
 ```
 
-### Резервная копия данных
-
-```bash
-# Скопировать данные Lemon на другую машину
-rsync -avz pi@lemon-pi.local:~/.lemon/ ./lemon-backup/
-
-# Или архив
-ssh pi@lemon-pi.local "tar -czf - ~/.lemon" > lemon-backup-$(date +%Y%m%d).tar.gz
-```
-
 ---
 
-## Вариант с Docker на Pi
-
-Docker удобен для изоляции и обновлений.
-
-### Установка Docker на Pi
+## Тестирование
 
 ```bash
-curl -fsSL https://get.docker.com | sh
-sudo usermod -aG docker pi
-newgrp docker
-```
-
-### Запуск Lemon через docker-compose
-
-```bash
-cd ~/lemon
-cp .env.example .env
-nano .env    # вставьте ключи
-
-docker-compose up -d
-docker-compose logs -f lemon
-```
-
-### Обновление через Docker
-
-```bash
-docker-compose pull
-docker-compose up -d
+source ~/.bashrc
+lemon doctor                  # проверка конфигурации
+lemon digest --send           # тестовая рассылка в Telegram
 ```
 
 ---
 
 ## Локальная модель на Pi 5 (опционально)
 
-Если хотите запустить Lemon полностью офлайн на Pi 5 с 8 ГБ:
+Для полностью офлайн-работы на Pi 5 с 8 ГБ:
 
 ```bash
-# Установить Ollama
 curl -fsSL https://ollama.ai/install.sh | sh
-
-# Скачать лёгкую модель
-ollama pull qwen2.5:7b          # ~4 ГБ, нормально для агентских задач
-# или
-ollama pull llama3.1:8b
-
-# В lemon setup выбрать:
-# Provider: ollama
-# Model: qwen2.5:7b
-# API Base: http://localhost:11434/v1
+ollama pull qwen2.5:7b
 ```
 
-> Предупреждение: на Pi 5 с 8 ГБ ОЗУ модель 7B будет работать медленно (~5-15 токенов/сек). Для новостного дайджеста с переводом это означает ~2-5 минут на обработку. Приемлемо для ночной задачи, неудобно для интерактивного чата.
+В `lemon setup model` выберите Ollama, модель `qwen2.5:7b`.
+
+> На Pi 5 модель 7B работает ~5–15 токенов/сек. Дайджест займёт 2–5 минут. Приемлемо для автоматических задач.
 
 ---
 
-## Рекомендуемая конфигурация для Pi
-
-Оптимальная конфигурация `~/.lemon/config.yaml` для Pi:
-
-```yaml
-model:
-  provider: deepseek       # дешевле всего при хорошем качестве
-  model: deepseek-chat
-  api_key: "sk-..."
-  temperature: 0.7
-  max_tokens: 2048          # меньше токенов = быстрее и дешевле
-
-telegram:
-  bot_token: "123456:ABC..."
-  allowed_user_ids:
-    - 123456789             # ваш Telegram user ID
-
-scheduler:
-  timezone: "Europe/Moscow"
-  digest_times: ["12:00", "16:00", "20:00"]
-
-news:
-  telegram_channels: []     # заполнить позже
-  rss_feeds: []             # заполнить позже
-  max_items_per_source: 5
-
-debug: false
-```
-
----
-
-## Безопасность Pi
+## Резервная копия
 
 ```bash
-# Сменить пароль по умолчанию
-passwd
+# С удалённой машины
+rsync -avz pi@lemon-pi.local:~/.lemon/ ./lemon-backup/
+```
 
-# Обновить систему автоматически
-sudo apt install unattended-upgrades -y
-sudo dpkg-reconfigure -plow unattended-upgrades
+---
 
-# Закрыть ненужные порты (оставить только SSH)
-sudo ufw enable
+## Безопасность
+
+```bash
+passwd                          # сменить пароль
+sudo ufw enable                 # включить фаерволл
 sudo ufw allow ssh
-sudo ufw status
+chmod 600 ~/.lemon/config.yaml  # защитить конфиг с ключами
 ```
 
 ---
 
-## Решение проблем на Pi
+## Устранение проблем
 
-### Lemon падает с OOM (нехватка памяти)
+### Сервис не запускается
 ```bash
-# Проверить логи
-journalctl -u lemon -n 100
+journalctl -u lemon -n 50 --no-pager
+```
 
-# Добавить swap (если Pi 4 с 2 ГБ)
+### Нехватка памяти (OOM)
+```bash
+# Добавить swap
 sudo fallocate -l 2G /swapfile
 sudo chmod 600 /swapfile
 sudo mkswap /swapfile
@@ -339,22 +144,8 @@ sudo swapon /swapfile
 echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
 ```
 
-### Медленный Pi после обновления
+### Перегрев (throttling)
 ```bash
-# Проверить температуру (>80°C = throttling)
-vcgencmd measure_temp
-
-# Убедиться в качественном питании
-vcgencmd get_throttled
-# 0x0 = всё хорошо, любое другое значение = проблема с питанием
-```
-
-### systemd: сервис не стартует
-```bash
-# Детальная информация
-journalctl -u lemon --no-pager | tail -30
-
-# Проверить путь к бинарю
-which lemon
-ls -la /home/pi/.local/bin/lemon
+vcgencmd measure_temp     # температура
+vcgencmd get_throttled    # 0x0 = норма
 ```
