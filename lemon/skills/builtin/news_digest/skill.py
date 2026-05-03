@@ -143,7 +143,7 @@ async def _fetch_all_telegram_channels(
 
 async def _translate_and_summarize(item: NewsItem, config: Any) -> NewsItem:
     """Use the configured LLM to translate and summarize a news item."""
-    from ...models.adapter import ModelAdapter
+    from lemon.models.adapter import ModelAdapter
 
     adapter = ModelAdapter(config.model)
     source_text = f"Заголовок: {item.title}\n\nТекст: {item.text}"
