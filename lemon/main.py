@@ -479,6 +479,30 @@ def doctor() -> None:
         console.print("\n[yellow]Запустите [bold]lemon setup[/bold] для завершения настройки.[/yellow]")
 
 
+# ── web UI ─────────────────────────────────────────────────────────────────
+
+@cli.command()
+@click.option("--host", default="0.0.0.0", show_default=True, help="Адрес привязки")
+@click.option("--port", default=8080, show_default=True, help="Порт")
+@click.option("--reload", is_flag=True, default=False, help="Авторелоад (dev)")
+def web(host: str, port: int, reload: bool) -> None:
+    """Запустить веб-интерфейс управления агентом."""
+    try:
+        import uvicorn
+    except ImportError:
+        console.print("[red]Установите uvicorn: pip install uvicorn[standard][/red]")
+        return
+
+    console.print(f"[bold yellow]🐱 Lemon Web UI[/bold yellow] → http://{host}:{port}")
+    uvicorn.run(
+        "lemon.interfaces.web_ui:app",
+        host=host,
+        port=port,
+        reload=reload,
+        log_level="warning",
+    )
+
+
 # ── update ─────────────────────────────────────────────────────────────────
 
 @cli.command()
