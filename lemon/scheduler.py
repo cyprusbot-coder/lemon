@@ -63,9 +63,34 @@ async def _run_digest_job(config: Config, delivery_fn: Callable) -> None:
         if items:
             await delivery_fn(items)
         else:
-            logger.info("Дайджест: новых материалов нет, рассылка пропущена")
+            logger.info("Дайджест: новых материалов нет, отправляем уведомление")
+            await _send_no_news(config)
     except Exception as e:
         logger.error("Ошибка дайджеста: %s", e)
+
+
+async def _send_no_news(config: Config) -> None:
+    """Send a 'no news' notification to all allowed users."""
+    import time
+    if not config.telegram.bot_token or not config.telegram.allowed_user_ids:
+        return
+    try:
+        from telegram import Bot
+        from telegram.constants import ParseMode
+        bot = Bot(token=config.telegram.bot_token)
+        time_label = time.strftime("%d.%m.%Y %H:%M")
+        text = (
+            f"🐱 *Lemon дайджест — {time_label}*\n\n"
+            "Новостей пока нет\\. Слежу за источниками и сообщу как только появится что\\-то интересное\\!"
+        )
+        for uid in config.telegram.allowed_user_ids:
+            try:
+                await bot.send_message(chat_id=uid, text=text, parse_mode=ParseMode.MARKDOWN_V2)
+            except Exception as e:
+                logger.warning("Не удалось отправить 'нет новостей' пользователю %s: %s", uid, e)
+        await bot.close()
+    except Exception as e:
+        logger.warning("Ошибка отправки 'нет новостей': %s", e)
 
 
 # ── User-defined cron jobs ─────────────────────────────────────────────────
