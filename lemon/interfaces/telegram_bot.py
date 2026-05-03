@@ -1,20 +1,15 @@
-"""Telegram bot interface.
-
-Features:
-  - Receives messages from allowed user IDs
-  - Passes them to the agent and replies
-  - Sends scheduled digests
-  - /start, /digest, /memory, /skills commands
-"""
+"""Telegram bot interface."""
 from __future__ import annotations
 
 import asyncio
 import logging
+import time
 
-from telegram import Update
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.constants import ParseMode
 from telegram.ext import (
     Application,
+    CallbackQueryHandler,
     CommandHandler,
     ContextTypes,
     MessageHandler,
@@ -32,20 +27,19 @@ class TelegramInterface:
         self.config = config
         self.agent = agent
         self.app: Application | None = None
+        self._news_cache: dict[str, str] = {}  # uid -> full_text_ru
 
     def _is_allowed(self, user_id: int) -> bool:
         allowed = self.config.telegram.allowed_user_ids
         if not allowed:
-            return True  # if no allowlist set — allow all (dev mode)
+            return True
         return user_id in allowed
 
     async def _check_access(self, update: Update) -> bool:
         if not update.effective_user:
             return False
         if not self._is_allowed(update.effective_user.id):
-            await update.message.reply_text(
-                "⛔ Доступ запрещён. Ваш ID не в allowlist."
-            )
+            await update.message.reply_text("⛔ Доступ запрещён. Ваш ID не в allowlist.")
             return False
         return True
 
@@ -71,8 +65,8 @@ class TelegramInterface:
         await update.message.reply_text("⏳ Собираю дайджест…")
         try:
             from ..skills.builtin.news_digest.skill import run as digest_run
-            text = await digest_run({}, self.config)
-            await self._send_long(update, text)
+            items = await digest_run({}, self.config)
+            await self.send_news_items_to_user(update.effective_chat.id, items)
         except Exception as e:
             await update.message.reply_text(f"❌ Ошибка: {e}")
 
@@ -132,23 +126,101 @@ class TelegramInterface:
             logger.error("Ошибка агента: %s", e)
             await update.message.reply_text(f"❌ Ошибка: {e}")
 
-    # ── Delivery function (used by scheduler) ─────────────────────────────
+    # ── News delivery ──────────────────────────────────────────────────────
 
-    async def send_to_all_allowed(self, text: str) -> None:
-        """Send a message to all users in the allowlist."""
+    async def send_news_items_to_user(self, chat_id: int, items: list) -> None:
+        """Send each news item as a short preview with inline expand button."""
+        if not self.app:
+            return
+
+        time_label = time.strftime("%d.%m.%Y %H:%M")
+        try:
+            await self.app.bot.send_message(
+                chat_id=chat_id,
+                text=f"🐱 *Lemon дайджест — {time_label}*\n_{len(items)} новостей_",
+                parse_mode=ParseMode.MARKDOWN,
+            )
+        except Exception as e:
+            logger.warning("Ошибка отправки заголовка дайджеста: %s", e)
+
+        for item in items:
+            # Cache full text for the expand callback
+            self._news_cache[item.uid] = (item.full_text_ru or item.text)[:4000]
+
+            title = item.title_ru or item.title
+            summary = item.summary_ru or item.text[:200]
+
+            preview = f"*{_escape_md(title)}*\n\n{summary}\n\n_Источник: {item.source}_"
+
+            keyboard = InlineKeyboardMarkup([[
+                InlineKeyboardButton("📖 Читать полностью", callback_data=f"expand:{item.uid}"),
+                InlineKeyboardButton("🔗 Оригинал", url=item.url),
+            ]])
+
+            try:
+                await self.app.bot.send_message(
+                    chat_id=chat_id,
+                    text=preview,
+                    parse_mode=ParseMode.MARKDOWN,
+                    reply_markup=keyboard,
+                )
+            except Exception:
+                # Retry without markdown if parsing fails
+                try:
+                    plain = f"{title}\n\n{summary}\n\nИсточник: {item.source}"
+                    await self.app.bot.send_message(
+                        chat_id=chat_id,
+                        text=plain,
+                        reply_markup=keyboard,
+                    )
+                except Exception as e2:
+                    logger.warning("Ошибка отправки новости %s: %s", item.uid, e2)
+
+    async def send_news_items_to_all(self, items: list) -> None:
+        """Send news items to all users in the allowlist."""
         if not self.app:
             return
         for uid in self.config.telegram.allowed_user_ids:
             try:
-                chunks = _split_message(text)
-                for chunk in chunks:
-                    await self.app.bot.send_message(
-                        chat_id=uid,
-                        text=chunk,
-                        parse_mode=ParseMode.MARKDOWN,
-                    )
+                await self.send_news_items_to_user(uid, items)
             except Exception as e:
                 logger.warning("Не удалось отправить пользователю %s: %s", uid, e)
+
+    # ── Expand callback ────────────────────────────────────────────────────
+
+    async def callback_expand(self, update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+        query = update.callback_query
+        await query.answer()
+
+        uid = query.data.split(":", 1)[1]
+        full_text = self._news_cache.get(uid)
+
+        if not full_text:
+            await query.answer("Текст недоступен — перезапустите /digest", show_alert=True)
+            return
+
+        # Extract original URL from the keyboard to keep the link
+        original_url = None
+        if query.message.reply_markup:
+            for row in query.message.reply_markup.inline_keyboard:
+                for btn in row:
+                    if btn.url:
+                        original_url = btn.url
+
+        full_message = full_text
+        if original_url:
+            full_message += f"\n\n[🔗 Оригинал]({original_url})"
+
+        try:
+            await query.edit_message_text(full_message, parse_mode=ParseMode.MARKDOWN)
+        except Exception:
+            try:
+                plain = full_text
+                if original_url:
+                    plain += f"\n\nОригинал: {original_url}"
+                await query.edit_message_text(plain)
+            except Exception as e:
+                logger.warning("Ошибка раскрытия новости: %s", e)
 
     # ── Helpers ────────────────────────────────────────────────────────────
 
@@ -164,28 +236,30 @@ class TelegramInterface:
     def build_app(self) -> Application:
         token = self.config.telegram.bot_token
         if not token:
-            raise ValueError("Токен Telegram бота не настроен. Укажите telegram.bot_token в config.yaml")
+            raise ValueError("Токен Telegram бота не настроен.")
 
-        self.app = (
-            Application.builder()
-            .token(token)
-            .build()
-        )
+        self.app = Application.builder().token(token).build()
 
         self.app.add_handler(CommandHandler("start", self.cmd_start))
         self.app.add_handler(CommandHandler("digest", self.cmd_digest))
         self.app.add_handler(CommandHandler("memory", self.cmd_memory))
         self.app.add_handler(CommandHandler("skills", self.cmd_skills))
         self.app.add_handler(CommandHandler("help", self.cmd_help))
-        self.app.add_handler(
-            MessageHandler(filters.TEXT & ~filters.COMMAND, self.handle_message)
-        )
+        self.app.add_handler(CallbackQueryHandler(self.callback_expand, pattern=r"^expand:"))
+        self.app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, self.handle_message))
         return self.app
 
     async def run_polling(self) -> None:
         app = self.build_app()
         logger.info("Telegram бот запущен (polling).")
         await app.run_polling(drop_pending_updates=True)
+
+
+def _escape_md(text: str) -> str:
+    """Escape characters that break Telegram Markdown v1."""
+    for ch in ("*", "_", "`", "["):
+        text = text.replace(ch, f"\\{ch}")
+    return text
 
 
 def _split_message(text: str, limit: int = 4096) -> list[str]:

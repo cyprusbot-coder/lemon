@@ -59,8 +59,8 @@ def schedule_news_digest(config: Config, delivery_fn: Callable) -> None:
 async def _run_digest_job(config: Config, delivery_fn: Callable) -> None:
     try:
         from .skills.builtin.news_digest.skill import run as digest_run
-        digest_text = await digest_run({}, config)
-        await delivery_fn(digest_text)
+        items = await digest_run({}, config)
+        await delivery_fn(items)
     except Exception as e:
         logger.error("Ошибка дайджеста: %s", e)
 

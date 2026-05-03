@@ -218,10 +218,9 @@ def _format_digest(items: list[NewsItem], time_label: str) -> str:
 
 # ── Main entry point ────────────────────────────────────────────────────────
 
-async def run(args: dict, config: Any) -> str:
-    """Collect news, translate, summarize, return formatted digest string."""
+async def run(args: dict, config: Any) -> list[NewsItem]:
+    """Collect news, translate, summarize, return list of NewsItem."""
     news_cfg = config.news
-    tg_cfg = config.telegram
     max_items = news_cfg.max_items_per_source
 
     # RSS feeds — параллельно
@@ -256,7 +255,4 @@ async def run(args: dict, config: Any) -> str:
             return await _translate_and_summarize(item, config)
 
     translated = await asyncio.gather(*[translate_limited(i) for i in unique])
-
-    time_label = time.strftime("%d.%m.%Y %H:%M")
-    digest = _format_digest(list(translated), time_label)
-    return digest
+    return list(translated)

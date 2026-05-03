@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import sys
+import time
 
 import click
 from rich.console import Console
@@ -130,12 +131,12 @@ def daemon(use_telegram: bool) -> None:
             from .interfaces.telegram_bot import TelegramInterface
             tg = TelegramInterface(config, agent)
             tg.build_app()
-            sched.start(config, tg.send_to_all_allowed)
+            sched.start(config, tg.send_news_items_to_all)
             console.print("[green]Демон запущен: Telegram + планировщик[/green]")
             await tg.run_polling()
         else:
             # headless: just run the scheduler
-            sched.start(config, _print_delivery)
+            sched.start(config, _print_delivery_items)
             console.print("[green]Демон запущен: только планировщик[/green]")
             try:
                 while True:
@@ -146,7 +147,10 @@ def daemon(use_telegram: bool) -> None:
     asyncio.run(main())
 
 
-async def _print_delivery(text: str) -> None:
+async def _print_delivery_items(items: list) -> None:
+    from .skills.builtin.news_digest.skill import _format_digest
+    time_label = time.strftime("%d.%m.%Y %H:%M")
+    text = _format_digest(items, time_label)
     console.print(Panel(text, title="Дайджест", border_style="yellow"))
 
 
@@ -160,9 +164,11 @@ def digest(send: bool) -> None:
     init_db()
 
     async def run():
-        from .skills.builtin.news_digest.skill import run as digest_run
+        from .skills.builtin.news_digest.skill import run as digest_run, _format_digest
         console.print("⏳ Собираю дайджест…")
-        text = await digest_run({}, config)
+        items = await digest_run({}, config)
+        time_label = time.strftime("%d.%m.%Y %H:%M")
+        text = _format_digest(items, time_label)
 
         console.print(Panel(text, title="🐱 Lemon Дайджест", border_style="yellow"))
 
@@ -172,7 +178,7 @@ def digest(send: bool) -> None:
             agent = Agent(config)
             tg = TelegramInterface(config, agent)
             tg.build_app()
-            await tg.send_to_all_allowed(text)
+            await tg.send_news_items_to_all(items)
             console.print("[green]Отправлено в Telegram ✓[/green]")
 
     asyncio.run(run())
