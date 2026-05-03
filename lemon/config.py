@@ -27,6 +27,7 @@ class TelegramConfig(BaseModel):
     # Telethon (MTProto) for reading channels
     api_id: int | None = None
     api_hash: str | None = None
+    session_string: str | None = None  # saved after first auth
 
 
 class SchedulerConfig(BaseModel):

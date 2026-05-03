@@ -183,7 +183,7 @@ def digest(send: bool) -> None:
 @cli.command()
 @click.argument("component", required=False, default="all")
 def setup(component: str) -> None:
-    """Интерактивная настройка (all | model | telegram | news)."""
+    """Интерактивная настройка (all | model | telegram | news | mtproto)."""
     config = Config.load()
 
     if component in ("all", "model"):
@@ -194,6 +194,9 @@ def setup(component: str) -> None:
 
     if component in ("all", "news"):
         _setup_news(config)
+
+    if component == "mtproto":
+        asyncio.run(_setup_mtproto(config))
 
     config.save()
     console.print(f"[green]Настройки сохранены в {LEMON_DIR / 'config.yaml'} ✓[/green]")
@@ -245,7 +248,12 @@ def _setup_telegram(config: Config) -> None:
 
     if Confirm.ask("Настроить чтение Telegram-каналов (MTProto API)?", default=False):
         console.print("Получите api_id и api_hash на https://my.telegram.org")
-        config.telegram.api_id = int(Prompt.ask("api_id"))
+        while True:
+            try:
+                config.telegram.api_id = int(Prompt.ask("api_id (только цифры)"))
+                break
+            except ValueError:
+                console.print("[yellow]api_id должен быть числом, например: 1234567[/yellow]")
         config.telegram.api_hash = Prompt.ask("api_hash")
 
     console.print("[green]Telegram настроен ✓[/green]")
@@ -282,6 +290,48 @@ def model() -> None:
     if Confirm.ask("Изменить?", default=False):
         _setup_model(config)
         config.save()
+
+
+# ── MTProto auth ──────────────────────────────────────────────────────────
+
+async def _setup_mtproto(config: Config) -> None:
+    """Interactive Telethon authorization — saves session_string to config."""
+    if not config.telegram.api_id or not config.telegram.api_hash:
+        console.print("[red]Сначала укажите api_id и api_hash: lemon setup telegram[/red]")
+        return
+
+    try:
+        from telethon import TelegramClient
+        from telethon.sessions import StringSession
+    except ImportError:
+        console.print("[red]Установите telethon: pip install telethon[/red]")
+        return
+
+    console.print("\n[bold]Авторизация Telegram MTProto[/bold]")
+    console.print("Telegram отправит код подтверждения на ваш номер телефона.\n")
+
+    phone = Prompt.ask("Номер телефона (с кодом страны, например +79001234567)")
+
+    client = TelegramClient(StringSession(), config.telegram.api_id, config.telegram.api_hash)
+    await client.connect()
+
+    await client.send_code_request(phone)
+    code = Prompt.ask("Код из Telegram")
+
+    try:
+        await client.sign_in(phone, code)
+    except Exception as e:
+        if "two-steps" in str(e).lower() or "password" in str(e).lower():
+            password = Prompt.ask("Введите пароль двухфакторной аутентификации", password=True)
+            await client.sign_in(password=password)
+        else:
+            console.print(f"[red]Ошибка входа: {e}[/red]")
+            await client.disconnect()
+            return
+
+    config.telegram.session_string = client.session.save()
+    await client.disconnect()
+    console.print("[green]MTProto авторизован ✓[/green]")
 
 
 # ── skills ─────────────────────────────────────────────────────────────────

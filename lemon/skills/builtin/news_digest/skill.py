@@ -101,7 +101,7 @@ async def _fetch_telegram_channel(
         print("[news_digest] Установите telethon: pip install telethon")
         return []
 
-    SESSION_STRING = ""
+    SESSION_STRING = getattr(config.telegram, "session_string", "") or ""
 
     items: list[NewsItem] = []
     try:
