@@ -235,9 +235,14 @@ class TelegramInterface:
         init_db()
         preview = kv_get("news_preview", uid)
 
+        # Fallback: rebuild preview from full text if not stored
         if not preview:
-            await query.answer("Превью недоступно", show_alert=True)
-            return
+            full_text = self._news_cache.get(uid) or kv_get("news_full_text", uid)
+            if full_text:
+                preview = full_text[:300] + "…"
+            else:
+                await query.answer("Запустите /digest чтобы обновить новости", show_alert=True)
+                return
 
         await query.answer()
 
