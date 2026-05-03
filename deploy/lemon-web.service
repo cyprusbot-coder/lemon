@@ -1,0 +1,22 @@
+[Unit]
+Description=Lemon Agent — Web UI
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pi
+Group=pi
+WorkingDirectory=/home/pi/lemon
+Environment=LEMON_HOME=/home/pi/.lemon
+ExecStart=/home/pi/lemon/.venv/bin/lemon web --host 0.0.0.0 --port 8080
+Restart=on-failure
+RestartSec=10
+StartLimitInterval=300
+StartLimitBurst=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=lemon-web
+
+[Install]
+WantedBy=multi-user.target

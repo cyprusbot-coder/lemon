@@ -91,8 +91,18 @@ sudo sed -i "s|WorkingDirectory=/home/pi/lemon|WorkingDirectory=$HOME/lemon|g" "
 sudo sed -i "s|Environment=LEMON_HOME=/home/pi/.lemon|Environment=LEMON_HOME=$HOME/.lemon|g" "$SERVICE_DEST"
 sudo sed -i "s|ExecStart=/home/pi/lemon/.venv/bin/lemon|ExecStart=$LEMON_EXEC|g" "$SERVICE_DEST"
 
+WEB_SERVICE_SRC="$HOME/lemon/deploy/lemon-web.service"
+WEB_SERVICE_DEST="/etc/systemd/system/lemon-web.service"
+
+sudo cp "$WEB_SERVICE_SRC" "$WEB_SERVICE_DEST"
+sudo sed -i "s|User=pi|User=$USER|g"                               "$WEB_SERVICE_DEST"
+sudo sed -i "s|Group=pi|Group=$USER|g"                             "$WEB_SERVICE_DEST"
+sudo sed -i "s|WorkingDirectory=/home/pi/lemon|WorkingDirectory=$HOME/lemon|g" "$WEB_SERVICE_DEST"
+sudo sed -i "s|Environment=LEMON_HOME=/home/pi/.lemon|Environment=LEMON_HOME=$HOME/.lemon|g" "$WEB_SERVICE_DEST"
+sudo sed -i "s|ExecStart=/home/pi/lemon/.venv/bin/lemon|ExecStart=$LEMON_EXEC|g" "$WEB_SERVICE_DEST"
+
 sudo systemctl daemon-reload
-ok "systemd-сервис установлен"
+ok "systemd-сервисы установлены (lemon + lemon-web)"
 
 # ── Проверка ───────────────────────────────────────────────────────────────
 step "Проверка установки"
@@ -108,8 +118,14 @@ echo -e "  1. Перезагрузите PATH и настройте агента
 echo -e "     ${BOLD}source ~/.bashrc && lemon setup${RESET}"
 echo ""
 echo -e "  2. Запустите как сервис (автозапуск при перезагрузке):"
-echo -e "     ${BOLD}sudo systemctl enable lemon && sudo systemctl start lemon${RESET}"
+echo -e "     ${BOLD}sudo systemctl enable lemon lemon-web${RESET}"
+echo -e "     ${BOLD}sudo systemctl start lemon lemon-web${RESET}"
 echo ""
-echo -e "  3. Проверьте логи:"
+echo -e "  3. Веб-интерфейс (порт 8080):"
+echo -e "     http://$(hostname -I | awk '{print $1}'):8080"
+echo -e "     Через Tailscale: tailscale serve --bg --https=8181 http://localhost:8080"
+echo -e "     Затем: https://$(hostname).$(tailscale status --json 2>/dev/null | python3 -c 'import sys,json; d=json.load(sys.stdin); print(d.get(\"MagicDNSSuffix\",\"your-tailnet.ts.net\"))' 2>/dev/null || echo 'your-tailnet.ts.net'):8181"
+echo ""
+echo -e "  4. Проверьте логи:"
 echo -e "     ${BOLD}journalctl -u lemon -f${RESET}"
 echo ""
