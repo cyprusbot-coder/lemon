@@ -133,6 +133,9 @@ class TelegramInterface:
         if not self.app:
             return
 
+        from ..memory import kv_set, init_db
+        init_db()
+
         time_label = time.strftime("%d.%m.%Y %H:%M")
         try:
             await self.app.bot.send_message(
@@ -144,8 +147,10 @@ class TelegramInterface:
             logger.warning("Ошибка отправки заголовка дайджеста: %s", e)
 
         for item in items:
-            # Cache full text for the expand callback
-            self._news_cache[item.uid] = (item.full_text_ru or item.text)[:4000]
+            full_text = (item.full_text_ru or item.text)[:4000]
+            # Persist to SQLite so callbacks work after restart
+            self._news_cache[item.uid] = full_text
+            kv_set("news_full_text", item.uid, full_text)
 
             title = item.title_ru or item.title
             summary = item.summary_ru or item.text[:200]
@@ -165,7 +170,6 @@ class TelegramInterface:
                     reply_markup=keyboard,
                 )
             except Exception:
-                # Retry without markdown if parsing fails
                 try:
                     plain = f"{title}\n\n{summary}\n\nИсточник: {item.source}"
                     await self.app.bot.send_message(
@@ -190,16 +194,23 @@ class TelegramInterface:
 
     async def callback_expand(self, update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         query = update.callback_query
-        await query.answer()
 
         uid = query.data.split(":", 1)[1]
+
+        # Try in-memory cache first, then persistent SQLite
         full_text = self._news_cache.get(uid)
+        if not full_text:
+            from ..memory import kv_get, init_db
+            init_db()
+            full_text = kv_get("news_full_text", uid)
 
         if not full_text:
-            await query.answer("Текст недоступен — перезапустите /digest", show_alert=True)
+            await query.answer("Текст недоступен — запустите /digest заново", show_alert=True)
             return
 
-        # Extract original URL from the keyboard to keep the link
+        await query.answer()
+
+        # Extract original URL from the keyboard
         original_url = None
         if query.message.reply_markup:
             for row in query.message.reply_markup.inline_keyboard:
