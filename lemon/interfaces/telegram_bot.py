@@ -151,14 +151,14 @@ class TelegramInterface:
 
         for item in items:
             full_text = (item.full_text_ru or item.text)[:4000]
-            # Persist to SQLite so callbacks work after restart
-            self._news_cache[item.uid] = full_text
-            kv_set("news_full_text", item.uid, full_text)
-
             title = item.title_ru or item.title
             summary = item.summary_ru or item.text[:200]
-
             preview = f"*{_escape_md(title)}*\n\n{summary}\n\n_Источник: {item.source}_"
+
+            # Persist both full text and preview to SQLite for toggle
+            self._news_cache[item.uid] = full_text
+            kv_set("news_full_text", item.uid, full_text)
+            kv_set("news_preview", item.uid, preview)
 
             keyboard = InlineKeyboardMarkup([[
                 InlineKeyboardButton("📖 Читать полностью", callback_data=f"expand:{item.uid}"),
@@ -193,14 +193,12 @@ class TelegramInterface:
             except Exception as e:
                 logger.warning("Не удалось отправить пользователю %s: %s", uid, e)
 
-    # ── Expand callback ────────────────────────────────────────────────────
+    # ── Expand / Collapse callbacks ────────────────────────────────────────
 
     async def callback_expand(self, update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         query = update.callback_query
-
         uid = query.data.split(":", 1)[1]
 
-        # Try in-memory cache first, then persistent SQLite
         full_text = self._news_cache.get(uid)
         if not full_text:
             from ..memory import kv_get, init_db
@@ -213,28 +211,50 @@ class TelegramInterface:
 
         await query.answer()
 
-        # Extract original URL from the keyboard
-        original_url = None
-        if query.message.reply_markup:
-            for row in query.message.reply_markup.inline_keyboard:
-                for btn in row:
-                    if btn.url:
-                        original_url = btn.url
+        original_url = _extract_url(query.message)
+        keyboard = InlineKeyboardMarkup([[
+            InlineKeyboardButton("🔼 Свернуть", callback_data=f"collapse:{uid}"),
+            InlineKeyboardButton("🔗 Оригинал", url=original_url) if original_url else
+            InlineKeyboardButton("🔗 Оригинал", callback_data="noop"),
+        ]])
 
-        full_message = full_text
-        if original_url:
-            full_message += f"\n\n[🔗 Оригинал]({original_url})"
-
+        full_message = full_text[:4000]
         try:
-            await query.edit_message_text(full_message, parse_mode=ParseMode.MARKDOWN)
+            await query.edit_message_text(full_message, parse_mode=ParseMode.MARKDOWN, reply_markup=keyboard)
         except Exception:
             try:
-                plain = full_text
-                if original_url:
-                    plain += f"\n\nОригинал: {original_url}"
-                await query.edit_message_text(plain)
+                await query.edit_message_text(full_message, reply_markup=keyboard)
             except Exception as e:
                 logger.warning("Ошибка раскрытия новости: %s", e)
+
+    async def callback_collapse(self, update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+        query = update.callback_query
+        uid = query.data.split(":", 1)[1]
+
+        from ..memory import kv_get, init_db
+        init_db()
+        preview = kv_get("news_preview", uid)
+
+        if not preview:
+            await query.answer("Превью недоступно", show_alert=True)
+            return
+
+        await query.answer()
+
+        original_url = _extract_url(query.message)
+        keyboard = InlineKeyboardMarkup([[
+            InlineKeyboardButton("📖 Читать полностью", callback_data=f"expand:{uid}"),
+            InlineKeyboardButton("🔗 Оригинал", url=original_url) if original_url else
+            InlineKeyboardButton("🔗 Оригинал", callback_data="noop"),
+        ]])
+
+        try:
+            await query.edit_message_text(preview, parse_mode=ParseMode.MARKDOWN, reply_markup=keyboard)
+        except Exception:
+            try:
+                await query.edit_message_text(preview, reply_markup=keyboard)
+            except Exception as e:
+                logger.warning("Ошибка сворачивания новости: %s", e)
 
     # ── Helpers ────────────────────────────────────────────────────────────
 
@@ -260,6 +280,7 @@ class TelegramInterface:
         self.app.add_handler(CommandHandler("skills", self.cmd_skills))
         self.app.add_handler(CommandHandler("help", self.cmd_help))
         self.app.add_handler(CallbackQueryHandler(self.callback_expand, pattern=r"^expand:"))
+        self.app.add_handler(CallbackQueryHandler(self.callback_collapse, pattern=r"^collapse:"))
         self.app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, self.handle_message))
         return self.app
 
@@ -280,6 +301,17 @@ class TelegramInterface:
             await app.updater.stop()
             await app.stop()
             await app.shutdown()
+
+
+def _extract_url(message) -> str | None:
+    """Extract the URL button from an inline keyboard."""
+    if not message or not message.reply_markup:
+        return None
+    for row in message.reply_markup.inline_keyboard:
+        for btn in row:
+            if btn.url:
+                return btn.url
+    return None
 
 
 def _escape_md(text: str) -> str:
