@@ -66,6 +66,9 @@ class TelegramInterface:
         try:
             from ..skills.builtin.news_digest.skill import run as digest_run
             items = await digest_run({}, self.config)
+            if not items:
+                await update.message.reply_text("🐱 Новых материалов пока нет.")
+                return
             await self.send_news_items_to_user(update.effective_chat.id, items)
         except Exception as e:
             await update.message.reply_text(f"❌ Ошибка: {e}")

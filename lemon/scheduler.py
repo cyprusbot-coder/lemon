@@ -60,7 +60,10 @@ async def _run_digest_job(config: Config, delivery_fn: Callable) -> None:
     try:
         from .skills.builtin.news_digest.skill import run as digest_run
         items = await digest_run({}, config)
-        await delivery_fn(items)
+        if items:
+            await delivery_fn(items)
+        else:
+            logger.info("Дайджест: новых материалов нет, рассылка пропущена")
     except Exception as e:
         logger.error("Ошибка дайджеста: %s", e)
 

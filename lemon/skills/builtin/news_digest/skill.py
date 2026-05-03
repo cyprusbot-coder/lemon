@@ -19,6 +19,7 @@ import asyncio
 import hashlib
 import time
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 import feedparser
@@ -247,6 +248,32 @@ async def run(args: dict, config: Any) -> list[NewsItem]:
             seen.add(item.url)
             unique.append(item)
 
+    # Filter: only today's items (midnight in user's timezone)
+    try:
+        import pytz
+        tz = pytz.timezone(config.scheduler.timezone)
+        now_local = datetime.now(tz)
+        today_midnight = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
+        today_start = today_midnight.timestamp()
+    except Exception:
+        today_start = time.time() - 86400  # fallback: last 24h
+
+    unique = [item for item in unique if item.published >= today_start]
+
+    # Filter: skip already-sent items (within last 24 hours)
+    from lemon.memory import kv_get, kv_set, init_db
+    init_db()
+
+    new_items: list[NewsItem] = []
+    for item in unique:
+        sent_at = kv_get("sent_news", item.uid)
+        if sent_at is None or (time.time() - sent_at) > 86400:
+            new_items.append(item)
+
+    if not new_items:
+        print("[news_digest] Нет новых материалов для отправки")
+        return []
+
     # Translate concurrently (but limit to avoid rate limits)
     semaphore = asyncio.Semaphore(3)
 
@@ -254,5 +281,10 @@ async def run(args: dict, config: Any) -> list[NewsItem]:
         async with semaphore:
             return await _translate_and_summarize(item, config)
 
-    translated = await asyncio.gather(*[translate_limited(i) for i in unique])
+    translated = await asyncio.gather(*[translate_limited(i) for i in new_items])
+
+    # Mark items as sent
+    for item in translated:
+        kv_set("sent_news", item.uid, int(time.time()))
+
     return list(translated)
