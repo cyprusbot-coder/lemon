@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Lemon Agent — one-line installer
-# Usage: curl -fsSL https://your-domain.com/install.sh | sh
+# Usage: bash <(curl -fsSL https://raw.githubusercontent.com/cyprusbot-coder/lemon/main/install.sh)
 set -e
+
+REPO_URL="https://github.com/cyprusbot-coder/lemon.git"
 
 BOLD="\033[1m"
 GREEN="\033[32m"
@@ -30,44 +32,40 @@ else
     err "Python не найден. Установите Python 3.10+ и повторите."
 fi
 
-PY_VER=$($PY -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')")
 PY_MAJOR=$($PY -c "import sys; print(sys.version_info.major)")
 PY_MINOR=$($PY -c "import sys; print(sys.version_info.minor)")
+PY_VER="$PY_MAJOR.$PY_MINOR"
 
 if [ "$PY_MAJOR" -lt 3 ] || { [ "$PY_MAJOR" -eq 3 ] && [ "$PY_MINOR" -lt 10 ]; }; then
     err "Нужен Python 3.10+, найден $PY_VER"
 fi
 ok "Python $PY_VER"
 
-# ── Check pip ───────────────────────────────────────────────────────────────
-
-if ! $PY -m pip --version &>/dev/null; then
-    err "pip не найден. Установите pip и повторите."
-fi
-
 # ── Install ─────────────────────────────────────────────────────────────────
 
-log "Устанавливаю lemon-agent через pip…"
-$PY -m pip install --quiet --upgrade lemon-agent
-
-# Fallback: install from GitHub if not on PyPI yet
-if ! command -v lemon &>/dev/null; then
-    log "Устанавливаю из GitHub…"
-    $PY -m pip install --quiet "git+https://github.com/your-org/lemon.git"
+log "Клонирование репозитория..."
+if [ -d "$HOME/lemon" ]; then
+    warn "~/lemon уже существует, обновляю..."
+    cd "$HOME/lemon" && git pull --quiet
+else
+    git clone --quiet "$REPO_URL" "$HOME/lemon"
+    cd "$HOME/lemon"
 fi
 
+log "Создание виртуального окружения..."
+$PY -m venv .venv
+source .venv/bin/activate
+pip install -q --upgrade pip
+pip install -q -e .
 ok "lemon-agent установлен"
 
-# ── PATH check ──────────────────────────────────────────────────────────────
+# ── PATH ────────────────────────────────────────────────────────────────────
 
-if ! command -v lemon &>/dev/null; then
-    SCRIPTS_DIR=$($PY -m site --user-base)/bin
-    warn "Команда 'lemon' не в PATH."
-    warn "Добавьте в ~/.bashrc или ~/.zshrc:"
-    echo ""
-    echo "    export PATH=\"$SCRIPTS_DIR:\$PATH\""
-    echo ""
-    warn "Затем: source ~/.bashrc"
+LEMON_BIN="$HOME/lemon/.venv/bin"
+if ! grep -q "lemon/.venv/bin" "$HOME/.bashrc" 2>/dev/null; then
+    echo "" >> "$HOME/.bashrc"
+    echo "# Lemon Agent" >> "$HOME/.bashrc"
+    echo "export PATH=\"$LEMON_BIN:\$PATH\"" >> "$HOME/.bashrc"
 fi
 
 # ── Create home dir ─────────────────────────────────────────────────────────
@@ -80,11 +78,7 @@ ok "Директория ~/.lemon создана"
 echo ""
 echo -e "  ${GREEN}${BOLD}Готово! 🐱${RESET}"
 echo ""
-echo "  Следующий шаг: запустите настройку"
+echo "  Перезагрузите PATH и запустите настройку:"
 echo ""
-echo -e "    ${BOLD}lemon setup${RESET}"
-echo ""
-echo "  Или сразу начните работу:"
-echo ""
-echo -e "    ${BOLD}lemon${RESET}"
+echo -e "    ${BOLD}source ~/.bashrc && lemon setup${RESET}"
 echo ""

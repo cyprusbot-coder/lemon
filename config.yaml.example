@@ -1,0 +1,46 @@
+# Lemon Agent — пример конфигурации
+# Скопируйте в ~/.lemon/config.yaml и заполните своими данными.
+# Команда для быстрой настройки: lemon setup
+
+# ── Модель ─────────────────────────────────────────────────────────────────
+model:
+  provider: anthropic             # anthropic | openai | deepseek | gemini | ollama | openrouter
+  model: claude-sonnet-4-6        # название модели у провайдера
+  api_key: "ВСТАВЬТЕ_СЮДА_КЛЮЧ"  # API-ключ (или задайте через env-переменную)
+  api_base: null                  # только для Ollama/LM Studio: http://localhost:11434/v1
+  temperature: 0.7
+  max_tokens: 4096
+
+# ── Telegram ───────────────────────────────────────────────────────────────
+telegram:
+  bot_token: "ТОКЕН_ОТ_BOTFATHER"   # получить у @BotFather в Telegram
+  allowed_user_ids:                  # ваш числовой Telegram user ID (узнать у @userinfobot)
+    - 123456789
+  # MTProto API — нужен только для чтения Telegram-каналов
+  # Получить на https://my.telegram.org → API development tools
+  api_id: null
+  api_hash: null
+  # session_string заполняется автоматически после: lemon setup mtproto
+  session_string: null
+
+# ── Расписание ─────────────────────────────────────────────────────────────
+scheduler:
+  timezone: "Europe/Moscow"   # IANA: Europe/Moscow, UTC, Asia/Yekaterinburg, Asia/Almaty...
+  digest_times:               # время отправки дайджестов
+    - "12:00"
+    - "16:00"
+    - "20:00"
+
+# ── Источники новостей ─────────────────────────────────────────────────────
+news:
+  telegram_channels:          # требует MTProto API (см. выше)
+    - "@channel_name"
+    - "https://t.me/channel_name"
+  rss_feeds:                  # RSS/Atom ленты (работают без MTProto)
+    - "https://lenta.ru/rss/news"
+    - "https://ria.ru/export/rss2/archive/index.xml"
+  max_items_per_source: 5     # максимум новостей с каждого источника
+  summary_language: "ru"      # язык перевода и резюме
+
+# ── Прочее ─────────────────────────────────────────────────────────────────
+debug: false

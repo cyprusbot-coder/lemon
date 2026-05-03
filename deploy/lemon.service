@@ -5,11 +5,11 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=claimoleg
-Group=claimoleg
-WorkingDirectory=/home/claimoleg/lemon
-Environment=LEMON_HOME=/home/claimoleg/.lemon
-ExecStart=/home/claimoleg/lemon/.venv/bin/lemon daemon
+User=pi
+Group=pi
+WorkingDirectory=/home/pi/lemon
+Environment=LEMON_HOME=/home/pi/.lemon
+ExecStart=/home/pi/lemon/.venv/bin/lemon daemon
 Restart=on-failure
 RestartSec=15
 StartLimitInterval=300

@@ -35,7 +35,7 @@ source ~/.bashrc
 ## Способ 2: curl-установщик (один файл)
 
 ```bash
-curl -fsSL https://your-domain.com/install.sh | sh
+bash <(curl -fsSL https://raw.githubusercontent.com/cyprusbot-coder/lemon/main/install.sh)
 ```
 
 Установщик:
@@ -49,7 +49,7 @@ curl -fsSL https://your-domain.com/install.sh | sh
 ## Способ 3: из исходников (для разработчиков)
 
 ```bash
-git clone https://github.com/your-org/lemon.git
+git clone https://github.com/cyprusbot-coder/lemon.git
 cd lemon
 python3 -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
