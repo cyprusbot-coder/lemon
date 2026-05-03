@@ -87,13 +87,18 @@ async def _fetch_html_page(url: str) -> str:
     return ""
 
 
-async def _fetch_telegram_channel(
-    channel: str, max_items: int, api_id: int | None, api_hash: str | None
+async def _fetch_all_telegram_channels(
+    channels: list[str], max_items: int, config: Any
 ) -> list[NewsItem]:
-    """Read Telegram channel via Telethon (requires api_id + api_hash from my.telegram.org)."""
-    if not api_id or not api_hash:
-        print(f"[news_digest] Telegram MTProto не настроен, пропускаем {channel}")
+    """Read all Telegram channels with a single Telethon client."""
+    tg_cfg = config.telegram
+    if not tg_cfg.api_id or not tg_cfg.api_hash:
+        print("[news_digest] Telegram MTProto не настроен, пропускаем каналы")
         return []
+    if not tg_cfg.session_string:
+        print("[news_digest] Сессия не авторизована. Запустите: lemon setup mtproto")
+        return []
+
     try:
         from telethon import TelegramClient
         from telethon.sessions import StringSession
@@ -101,30 +106,37 @@ async def _fetch_telegram_channel(
         print("[news_digest] Установите telethon: pip install telethon")
         return []
 
-    SESSION_STRING = getattr(config.telegram, "session_string", "") or ""
-
-    items: list[NewsItem] = []
+    all_items: list[NewsItem] = []
+    client = TelegramClient(StringSession(tg_cfg.session_string), tg_cfg.api_id, tg_cfg.api_hash)
     try:
-        client = TelegramClient(StringSession(SESSION_STRING), api_id, api_hash)
         await client.connect()
         if not await client.is_user_authorized():
-            print(f"[news_digest] Telegram сессия не авторизована. Запустите: lemon setup telegram")
+            print("[news_digest] Сессия истекла. Запустите: lemon setup mtproto")
             return []
 
-        entity = await client.get_entity(channel)
-        async for msg in client.iter_messages(entity, limit=max_items):
-            if msg.text:
-                items.append(NewsItem(
-                    source=channel,
-                    title=msg.text[:80].replace("\n", " "),
-                    url=f"https://t.me/{channel.lstrip('@')}/{msg.id}",
-                    text=msg.text[:2000],
-                    published=msg.date.timestamp() if msg.date else time.time(),
-                ))
-        await client.disconnect()
+        for channel in channels:
+            try:
+                entity = await client.get_entity(channel)
+                async for msg in client.iter_messages(entity, limit=max_items):
+                    if msg.text:
+                        # extract username from URL or @handle
+                        slug = channel.rstrip("/").split("/")[-1].lstrip("@")
+                        all_items.append(NewsItem(
+                            source=entity.title if hasattr(entity, "title") else channel,
+                            title=msg.text[:80].replace("\n", " "),
+                            url=f"https://t.me/{slug}/{msg.id}",
+                            text=msg.text[:2000],
+                            published=msg.date.timestamp() if msg.date else time.time(),
+                        ))
+                print(f"[news_digest] ✓ {channel}: загружено сообщений")
+            except Exception as e:
+                print(f"[news_digest] Ошибка канала {channel}: {e}")
     except Exception as e:
-        print(f"[news_digest] Ошибка чтения Telegram {channel}: {e}")
-    return items
+        print(f"[news_digest] Ошибка подключения Telegram: {e}")
+    finally:
+        await client.disconnect()
+
+    return all_items
 
 
 # ── Translation & summarization ────────────────────────────────────────────
@@ -212,24 +224,21 @@ async def run(args: dict, config: Any) -> str:
     tg_cfg = config.telegram
     max_items = news_cfg.max_items_per_source
 
-    tasks = []
-
-    # RSS feeds
-    for feed_url in news_cfg.rss_feeds:
-        tasks.append(_fetch_rss(feed_url, max_items))
-
-    # Telegram channels
-    for channel in news_cfg.telegram_channels:
-        tasks.append(_fetch_telegram_channel(
-            channel, max_items, tg_cfg.api_id, tg_cfg.api_hash
-        ))
-
-    results = await asyncio.gather(*tasks, return_exceptions=True)
+    # RSS feeds — параллельно
+    rss_tasks = [_fetch_rss(feed_url, max_items) for feed_url in news_cfg.rss_feeds]
+    rss_results = await asyncio.gather(*rss_tasks, return_exceptions=True)
 
     all_items: list[NewsItem] = []
-    for r in results:
+    for r in rss_results:
         if isinstance(r, list):
             all_items.extend(r)
+
+    # Telegram channels — один клиент на все каналы
+    if news_cfg.telegram_channels:
+        tg_items = await _fetch_all_telegram_channels(
+            news_cfg.telegram_channels, max_items, config
+        )
+        all_items.extend(tg_items)
 
     # Deduplicate by URL
     seen: set[str] = set()
