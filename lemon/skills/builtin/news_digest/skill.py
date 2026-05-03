@@ -97,18 +97,14 @@ async def _fetch_telegram_channel(
     try:
         from telethon import TelegramClient
         from telethon.sessions import StringSession
-        from ..._tg_session import SESSION_STRING  # optional, user provides via setup
     except ImportError:
         print("[news_digest] Установите telethon: pip install telethon")
         return []
-    except Exception:
-        SESSION_STRING = ""
+
+    SESSION_STRING = ""
 
     items: list[NewsItem] = []
     try:
-        from telethon import TelegramClient
-        from telethon.sessions import StringSession
-
         client = TelegramClient(StringSession(SESSION_STRING), api_id, api_hash)
         await client.connect()
         if not await client.is_user_authorized():
