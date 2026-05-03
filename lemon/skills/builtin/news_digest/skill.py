@@ -248,26 +248,23 @@ async def run(args: dict, config: Any) -> list[NewsItem]:
             seen.add(item.url)
             unique.append(item)
 
-    # Filter: only today's items (midnight in user's timezone)
-    try:
-        import pytz
-        tz = pytz.timezone(config.scheduler.timezone)
-        now_local = datetime.now(tz)
-        today_midnight = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
-        today_start = today_midnight.timestamp()
-    except Exception:
-        today_start = time.time() - 86400  # fallback: last 24h
+    # Filter: only items from the last 24 hours
+    cutoff = time.time() - 86400
+    unique = [item for item in unique if item.published >= cutoff]
 
-    unique = [item for item in unique if item.published >= today_start]
-
-    # Filter: skip already-sent items (within last 24 hours)
+    # Filter: skip already-sent items
+    # An item is "already sent" if it was sent AFTER it was published.
+    # This means each unique article is sent at most once, but new articles
+    # published after the last digest will always appear in the next one.
     from lemon.memory import kv_get, kv_set, init_db
     init_db()
 
     new_items: list[NewsItem] = []
     for item in unique:
         sent_at = kv_get("sent_news", item.uid)
-        if sent_at is None or (time.time() - sent_at) > 86400:
+        # Include if never sent, or if published AFTER it was last sent
+        # (shouldn't happen, but guards against clock drift)
+        if sent_at is None or item.published > sent_at:
             new_items.append(item)
 
     if not new_items:
