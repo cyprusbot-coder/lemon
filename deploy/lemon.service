@@ -1,46 +1,22 @@
 [Unit]
 Description=Lemon Agent — персональный ИИ-агент
-Documentation=file:///home/pi/lemon/docs/03-raspberry-pi.md
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-User=pi
-Group=pi
-WorkingDirectory=/home/pi
-
-# Директория данных Lemon
-Environment=LEMON_HOME=/home/pi/.lemon
-
-# Если API-ключи в env, а не в config.yaml — раскомментируйте:
-# EnvironmentFile=/home/pi/.lemon/.env
-
-# ── Выберите один вариант ExecStart ───────────────────────────────────────
-
-# Вариант 1: установлено через pip (--user)
-ExecStart=/home/pi/.local/bin/lemon daemon
-
-# Вариант 2: установлено из исходников в venv
-# ExecStart=/home/pi/lemon/.venv/bin/lemon daemon
-
-# Вариант 3: системный pip
-# ExecStart=/usr/local/bin/lemon daemon
-
-# ── Перезапуск ────────────────────────────────────────────────────────────
+User=claimoleg
+Group=claimoleg
+WorkingDirectory=/home/claimoleg/lemon
+Environment=LEMON_HOME=/home/claimoleg/.lemon
+ExecStart=/home/claimoleg/lemon/.venv/bin/lemon daemon
 Restart=on-failure
 RestartSec=15
 StartLimitInterval=300
 StartLimitBurst=5
-
-# ── Логи ──────────────────────────────────────────────────────────────────
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=lemon
-
-# ── Ресурсы (опционально, для Pi с малым ОЗУ) ────────────────────────────
-# MemoryMax=400M
-# CPUQuota=80%
 
 [Install]
 WantedBy=multi-user.target
