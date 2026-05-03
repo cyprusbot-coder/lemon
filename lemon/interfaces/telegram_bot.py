@@ -261,9 +261,22 @@ class TelegramInterface:
         return self.app
 
     async def run_polling(self) -> None:
-        app = self.build_app()
+        if not self.app:
+            self.build_app()
+        app = self.app
         logger.info("Telegram бот запущен (polling).")
-        await app.run_polling(drop_pending_updates=True)
+        await app.initialize()
+        await app.start()
+        await app.updater.start_polling(drop_pending_updates=True)
+        try:
+            while True:
+                await asyncio.sleep(3600)
+        except (KeyboardInterrupt, SystemExit):
+            pass
+        finally:
+            await app.updater.stop()
+            await app.stop()
+            await app.shutdown()
 
 
 def _escape_md(text: str) -> str:
