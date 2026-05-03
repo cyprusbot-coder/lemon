@@ -47,7 +47,7 @@ class Config(BaseModel):
     telegram: TelegramConfig = Field(default_factory=TelegramConfig)
     scheduler: SchedulerConfig = Field(default_factory=SchedulerConfig)
     news: NewsConfig = Field(default_factory=NewsConfig)
-    skills_hub_url: str = "https://raw.githubusercontent.com/your-org/lemon-skills-hub/main"
+    skills_hub_url: str = "https://raw.githubusercontent.com/cyprusbot-coder/lemon-skills-hub/main"
     debug: bool = False
 
     @classmethod

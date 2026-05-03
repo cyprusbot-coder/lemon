@@ -5,7 +5,7 @@
 ## Локальная разработка
 
 ```bash
-git clone https://github.com/your-org/lemon.git
+git clone https://github.com/cyprusbot-coder/lemon.git
 cd lemon
 python3 -m venv .venv
 source .venv/bin/activate

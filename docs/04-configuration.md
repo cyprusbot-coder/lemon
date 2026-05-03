@@ -29,6 +29,8 @@ telegram:
   # MTProto API (для чтения каналов) — получить на my.telegram.org
   api_id: null
   api_hash: null
+  # Заполняется автоматически после: lemon setup mtproto
+  session_string: null
 
 # ── Расписание ─────────────────────────────────────────────────────────────
 scheduler:
@@ -52,7 +54,7 @@ news:
   summary_language: "ru"        # язык резюме (ru, en, ...)
 
 # ── Скиллы ─────────────────────────────────────────────────────────────────
-skills_hub_url: "https://raw.githubusercontent.com/your-org/lemon-skills-hub/main"
+skills_hub_url: "https://raw.githubusercontent.com/cyprusbot-coder/lemon-skills-hub/main"
 
 # ── Отладка ────────────────────────────────────────────────────────────────
 debug: false
