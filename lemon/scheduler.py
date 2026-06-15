@@ -81,11 +81,11 @@ async def _send_no_news(config: Config) -> None:
         time_label = time.strftime("%d.%m.%Y %H:%M")
         text = (
             f"🐱 *Lemon дайджест — {time_label}*\n\n"
-            "Новостей пока нет\\. Слежу за источниками и сообщу как только появится что\\-то интересное\\!"
+            "Новостей пока нет. Слежу за источниками и сообщу как только появится что-то интересное!"
         )
         for uid in config.telegram.allowed_user_ids:
             try:
-                await bot.send_message(chat_id=uid, text=text, parse_mode=ParseMode.MARKDOWN_V2)
+                await bot.send_message(chat_id=uid, text=text, parse_mode=ParseMode.MARKDOWN)
             except Exception as e:
                 logger.warning("Не удалось отправить 'нет новостей' пользователю %s: %s", uid, e)
         await bot.close()
