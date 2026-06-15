@@ -210,7 +210,6 @@ def _format_digest(items: list[NewsItem], time_label: str) -> str:
         lines.append(
             f"*{i}. {item.title_ru}*\n"
             f"{item.summary_ru}\n"
-            f"[Читать на русском](https://t.me/lemon_translated/{item.uid}) | "
             f"[Оригинал]({item.url})\n"
             f"_Источник: {item.source}_\n"
         )

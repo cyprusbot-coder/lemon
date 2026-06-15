@@ -1,7 +1,7 @@
 """LiteLLM adapter — uniform interface to 100+ model providers.
 
 Supported out of the box:
-  anthropic  → claude-sonnet-4-6, claude-opus-4-7, ...
+  anthropic  → claude-sonnet-4-6, claude-opus-4-8, ...
   openai     → gpt-4o, gpt-4.1, ...
   ollama     → ollama/qwen2.5-coder:32b, ollama/llama3.1:8b, ...
   openrouter → openrouter/...
@@ -91,7 +91,7 @@ class ModelAdapter:
     def list_popular_models() -> list[dict]:
         return [
             {"provider": "anthropic", "model": "claude-sonnet-4-6", "note": "Рекомендуется"},
-            {"provider": "anthropic", "model": "claude-opus-4-7", "note": "Максимальные возможности"},
+            {"provider": "anthropic", "model": "claude-opus-4-8", "note": "Максимальные возможности"},
             {"provider": "openai", "model": "gpt-4o", "note": "GPT от OpenAI"},
             {"provider": "deepseek", "model": "deepseek-chat", "note": "Экономичный"},
             {"provider": "gemini", "model": "gemini-2.0-flash", "note": "Google, быстрый"},
