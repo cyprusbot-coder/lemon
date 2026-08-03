@@ -131,12 +131,12 @@ def daemon(use_telegram: bool) -> None:
             from .interfaces.telegram_bot import TelegramInterface
             tg = TelegramInterface(config, agent)
             tg.build_app()
-            sched.start(config, tg.send_news_items_to_all)
+            sched.start(config, tg.send_news_items_to_all, text_delivery_fn=tg.send_text_to_all)
             console.print("[green]Демон запущен: Telegram + планировщик[/green]")
             await tg.run_polling()
         else:
             # headless: just run the scheduler
-            sched.start(config, _print_delivery_items)
+            sched.start(config, _print_delivery_items, text_delivery_fn=_print_text)
             console.print("[green]Демон запущен: только планировщик[/green]")
             try:
                 while True:
@@ -152,6 +152,10 @@ async def _print_delivery_items(items: list) -> None:
     time_label = time.strftime("%d.%m.%Y %H:%M")
     text = _format_digest(items, time_label)
     console.print(Panel(text, title="Дайджест", border_style="yellow"))
+
+
+async def _print_text(text: str) -> None:
+    console.print(Panel(text, title="Аналитика", border_style="cyan"))
 
 
 # ── digest ─────────────────────────────────────────────────────────────────

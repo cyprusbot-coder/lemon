@@ -54,6 +54,7 @@ class TelegramInterface:
             "Просто напишите мне что нужно сделать.\n\n"
             "Команды:\n"
             "/digest — получить дайджест сейчас\n"
+            "/analytics — анализ трендов за 7 дней\n"
             "/memory — показать краткосрочную память\n"
             "/skills — список загруженных скиллов\n"
             "/help — справка"
@@ -97,6 +98,18 @@ class TelegramInterface:
             parse_mode=ParseMode.MARKDOWN,
         )
 
+    async def cmd_analytics(self, update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+        if not await self._check_access(update):
+            return
+        await update.message.reply_text("📊 Анализирую статьи за 7 дней, подождите пару минут…")
+        try:
+            from ..skills.builtin.analytics.skill import run as analytics_run
+            report = await analytics_run({"days": 7}, self.config)
+            await self._send_long(update, report)
+        except Exception as e:
+            logger.error("Ошибка команды /analytics: %s", e)
+            await update.message.reply_text(f"❌ Ошибка анализа: {e}")
+
     async def cmd_help(self, update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         if not await self._check_access(update):
             return
@@ -106,6 +119,7 @@ class TelegramInterface:
             "*Команды:*\n"
             "/start — приветствие\n"
             "/digest — дайджест прямо сейчас\n"
+            "/analytics — анализ трендов за 7 дней\n"
             "/memory — показать память\n"
             "/skills — список скиллов\n"
             "/help — эта справка",
@@ -192,6 +206,22 @@ class TelegramInterface:
                 await self.send_news_items_to_user(uid, items)
             except Exception as e:
                 logger.warning("Не удалось отправить пользователю %s: %s", uid, e)
+
+    async def send_text_to_all(self, text: str) -> None:
+        """Send a plain text (Markdown) message to all users — used by the analytics scheduler."""
+        if not self.app:
+            return
+        for uid in self.config.telegram.allowed_user_ids:
+            try:
+                for chunk in _split_message(text):
+                    try:
+                        await self.app.bot.send_message(
+                            chat_id=uid, text=chunk, parse_mode=ParseMode.MARKDOWN
+                        )
+                    except Exception:
+                        await self.app.bot.send_message(chat_id=uid, text=chunk)
+            except Exception as e:
+                logger.warning("Не удалось отправить аналитику пользователю %s: %s", uid, e)
 
     # ── Expand / Collapse callbacks ────────────────────────────────────────
 
@@ -281,6 +311,7 @@ class TelegramInterface:
 
         self.app.add_handler(CommandHandler("start", self.cmd_start))
         self.app.add_handler(CommandHandler("digest", self.cmd_digest))
+        self.app.add_handler(CommandHandler("analytics", self.cmd_analytics))
         self.app.add_handler(CommandHandler("memory", self.cmd_memory))
         self.app.add_handler(CommandHandler("skills", self.cmd_skills))
         self.app.add_handler(CommandHandler("help", self.cmd_help))

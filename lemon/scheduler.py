@@ -149,11 +149,47 @@ def remove_user_job(job_id: str, config: Config) -> bool:
     return job is not None
 
 
+# ── Analytics (weekly) ─────────────────────────────────────────────────────
+
+def schedule_analytics(config: Config, delivery_fn: Callable) -> None:
+    """Register weekly analytics report job."""
+    scheduler = get_scheduler(config)
+    tz = pytz.timezone(config.scheduler.timezone)
+    hour, minute = map(int, config.scheduler.analytics_time.split(":"))
+
+    scheduler.add_job(
+        _run_analytics_job,
+        trigger=CronTrigger(day_of_week=config.scheduler.analytics_day,
+                            hour=hour, minute=minute, timezone=tz),
+        id="weekly_analytics",
+        name="Еженедельный анализ индустрии",
+        kwargs={"config": config, "delivery_fn": delivery_fn},
+        replace_existing=True,
+        misfire_grace_time=3600,
+    )
+    logger.info(
+        "Запланирован еженедельный анализ: %s в %s (%s)",
+        config.scheduler.analytics_day, config.scheduler.analytics_time, config.scheduler.timezone,
+    )
+
+
+async def _run_analytics_job(config: Config, delivery_fn: Callable) -> None:
+    try:
+        from .skills.builtin.analytics.skill import run as analytics_run
+        report = await analytics_run({"days": 7}, config)
+        if report:
+            await delivery_fn(report)
+    except Exception as e:
+        logger.error("Ошибка еженедельного анализа: %s", e)
+
+
 # ── Start / stop ───────────────────────────────────────────────────────────
 
-def start(config: Config, delivery_fn: Callable) -> None:
+def start(config: Config, delivery_fn: Callable, text_delivery_fn: Callable | None = None) -> None:
     scheduler = get_scheduler(config)
     schedule_news_digest(config, delivery_fn)
+    if text_delivery_fn:
+        schedule_analytics(config, text_delivery_fn)
     if not scheduler.running:
         scheduler.start()
         logger.info("Планировщик запущен.")

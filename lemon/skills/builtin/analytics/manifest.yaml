@@ -1,0 +1,6 @@
+name: analytics
+version: "0.1.0"
+description: "Еженедельный анализ трендов игровой индустрии по накопленным статьям"
+author: "Oleg Grigorian"
+trust: builtin
+entry: run

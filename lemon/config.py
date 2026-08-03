@@ -33,6 +33,8 @@ class TelegramConfig(BaseModel):
 class SchedulerConfig(BaseModel):
     timezone: str = "Europe/Moscow"
     digest_times: list[str] = ["12:00", "16:00", "20:00"]
+    analytics_day: str = "sun"   # day of week: mon|tue|wed|thu|fri|sat|sun
+    analytics_time: str = "10:00"  # time of weekly analytics report
 
 
 class NewsConfig(BaseModel):
