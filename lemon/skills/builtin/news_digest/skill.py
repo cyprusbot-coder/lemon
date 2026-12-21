@@ -17,10 +17,13 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import ipaddress
+import socket
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
+from urllib.parse import urljoin, urlparse
 
 import feedparser
 import httpx
@@ -46,14 +49,88 @@ class NewsItem:
         return hashlib.md5(self.url.encode()).hexdigest()[:8]
 
 
+# ── SSRF protection for outbound fetches ────────────────────────────────────
+#
+# Feed URLs and article URLs are user-/content-supplied. Restrict outbound
+# fetches to http(s) on standard web ports and reject any target that resolves
+# to a private/reserved address, re-validating every redirect hop. This stops
+# the fetchers from being used to probe arbitrary host:port targets (SSRF /
+# outbound port scanning).
+_FEED_ALLOWED_PORTS = {80, 443}
+_FEED_MAX_REDIRECTS = 3
+_FEED_TIMEOUT = 15.0
+
+
+def _ip_is_blocked(ip_str: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(ip_str)
+    except ValueError:
+        return True
+    return (
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_reserved
+        or ip.is_multicast
+        or ip.is_unspecified
+    )
+
+
+def _validate_fetch_url(raw_url: str) -> str | None:
+    """Return an error message if raw_url is not a safe public http(s) URL, else None."""
+    parsed = urlparse(raw_url)
+    if parsed.scheme not in ("http", "https"):
+        return f"scheme not allowed ({parsed.scheme or 'none'})"
+    host = parsed.hostname
+    if not host:
+        return "missing host"
+    try:
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    except ValueError:
+        return "invalid port"
+    if port not in _FEED_ALLOWED_PORTS:
+        return f"port not allowed ({port})"
+    try:
+        infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
+    except socket.gaierror:
+        return f"cannot resolve host ({host})"
+    for info in infos:
+        if _ip_is_blocked(info[4][0]):
+            return f"resolves to blocked address ({info[4][0]})"
+    return None
+
+
+async def _safe_get(url: str, headers: dict | None = None) -> httpx.Response:
+    """GET a URL with SSRF guards applied to the initial URL and every redirect hop."""
+    err = _validate_fetch_url(url)
+    if err:
+        raise ValueError(err)
+    async with httpx.AsyncClient(
+        timeout=_FEED_TIMEOUT, follow_redirects=False, headers=headers or {}
+    ) as client:
+        current = url
+        for _ in range(_FEED_MAX_REDIRECTS + 1):
+            resp = await client.get(current)
+            if resp.is_redirect:
+                location = resp.headers.get("location", "")
+                if not location:
+                    raise ValueError("redirect without location")
+                current = urljoin(current, location)
+                err = _validate_fetch_url(current)
+                if err:
+                    raise ValueError(f"redirect blocked ({err})")
+                continue
+            resp.raise_for_status()
+            return resp
+    raise ValueError("too many redirects")
+
+
 # ── Fetchers ───────────────────────────────────────────────────────────────
 
 async def _fetch_rss(feed_url: str, max_items: int) -> list[NewsItem]:
     items: list[NewsItem] = []
     try:
-        async with httpx.AsyncClient(timeout=15, follow_redirects=True) as client:
-            resp = await client.get(feed_url)
-            resp.raise_for_status()
+        resp = await _safe_get(feed_url)
         parsed = feedparser.parse(resp.text)
         for entry in parsed.entries[:max_items]:
             text = entry.get("summary", "") or entry.get("content", [{}])[0].get("value", "")
@@ -73,10 +150,7 @@ async def _fetch_rss(feed_url: str, max_items: int) -> list[NewsItem]:
 async def _fetch_html_page(url: str) -> str:
     """Fallback: grab main article text from an HTML page."""
     try:
-        async with httpx.AsyncClient(timeout=15, follow_redirects=True,
-                                     headers={"User-Agent": "Mozilla/5.0 LemonBot/1.0"}) as client:
-            resp = await client.get(url)
-            resp.raise_for_status()
+        resp = await _safe_get(url, headers={"User-Agent": "Mozilla/5.0 LemonBot/1.0"})
         soup = BeautifulSoup(resp.text, "lxml")
         for tag in soup(["script", "style", "nav", "footer", "header", "aside"]):
             tag.decompose()
