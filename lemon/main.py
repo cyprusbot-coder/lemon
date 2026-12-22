@@ -14,7 +14,9 @@ Commands:
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import logging
+import os
 import sys
 import time
 
@@ -486,7 +488,7 @@ def doctor() -> None:
 # ── web UI ─────────────────────────────────────────────────────────────────
 
 @cli.command()
-@click.option("--host", default="0.0.0.0", show_default=True, help="Адрес привязки")
+@click.option("--host", default="127.0.0.1", show_default=True, help="Адрес привязки")
 @click.option("--port", default=8080, show_default=True, help="Порт")
 @click.option("--reload", is_flag=True, default=False, help="Авторелоад (dev)")
 def web(host: str, port: int, reload: bool) -> None:
@@ -495,6 +497,22 @@ def web(host: str, port: int, reload: bool) -> None:
         import uvicorn
     except ImportError:
         console.print("[red]Установите uvicorn: pip install uvicorn[standard][/red]")
+        return
+
+    # The UI reads and rewrites secrets (model api_key/api_base, Telegram bot
+    # token) and can restart the service. Binding it to a non-loopback interface
+    # without a token exposes all of that unauthenticated, so refuse that case.
+    try:
+        is_local = ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        is_local = host == "localhost"
+    if not is_local and not os.getenv("LEMON_WEB_TOKEN"):
+        console.print(
+            "[red]Отказ: веб-интерфейс на внешнем адресе без аутентификации.[/red]\n"
+            "UI читает и перезаписывает ключи и токен бота. Либо привяжите к localhost\n"
+            "([bold]--host 127.0.0.1[/bold] + SSH-туннель), либо задайте [bold]LEMON_WEB_TOKEN=...[/bold]\n"
+            "(тогда он нужен в каждом запросе: откройте UI как http://АДРЕС:ПОРТ/?token=...)."
+        )
         return
 
     console.print(f"[bold yellow]🐱 Lemon Web UI[/bold yellow] → http://{host}:{port}")

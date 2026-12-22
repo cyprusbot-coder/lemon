@@ -2,20 +2,56 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 import os
 import subprocess
 import sys
 from typing import Any
 
-from fastapi import FastAPI
-from fastapi.responses import HTMLResponse
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse, PlainTextResponse
 
 from ..config import Config
 
 app = FastAPI(title="Lemon Agent")
 
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+# ── Access control ───────────────────────────────────────────────────────────
+# This UI can read and REWRITE the agent configuration — model api_key, api_base
+# (which would redirect every prompt + key to an attacker), the Telegram
+# bot_token/api_hash and allowed_user_ids (bot takeover) — and it can restart the
+# service. It must never be reachable without authentication.
+#
+# Two protections, defence in depth:
+#   1. `lemon web` binds to 127.0.0.1 by default and refuses to bind to any other
+#      interface unless LEMON_WEB_TOKEN is set (see main.py).
+#   2. No wildcard CORS. The UI is same-origin, so cross-site pages must not be
+#      able to read its responses or drive its endpoints from the user's browser.
+# When LEMON_WEB_TOKEN is set it is required on every request (needed whenever the
+# UI is exposed beyond localhost).
+_WEB_TOKEN = os.getenv("LEMON_WEB_TOKEN", "")
+
+
+@app.middleware("http")
+async def _require_token(request: Request, call_next):
+    if not _WEB_TOKEN:
+        return await call_next(request)
+    supplied = (
+        request.cookies.get("lemon_token")
+        or request.query_params.get("token", "")
+        or request.headers.get("x-lemon-token", "")
+        or request.headers.get("authorization", "").removeprefix("Bearer ").strip()
+    )
+    if not hmac.compare_digest(supplied, _WEB_TOKEN):
+        return PlainTextResponse(
+            "Unauthorized. Open the UI with ?token=<LEMON_WEB_TOKEN> appended to the URL.",
+            status_code=401,
+        )
+    response = await call_next(request)
+    # First visit carries the token in the query string; remember it in a cookie
+    # so the page's same-origin fetch() calls are authorised automatically.
+    if request.query_params.get("token"):
+        response.set_cookie("lemon_token", _WEB_TOKEN, httponly=True, samesite="lax")
+    return response
 
 
 def _lemon_bin() -> str:
